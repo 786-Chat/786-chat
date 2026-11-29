@@ -1,0 +1,12 @@
+{
+  "projectId": "99a63986-3911-4a8f-9551-83187b444017",
+  "buildId": "48006ef9-1adb-47e6-9eb1-e0bc8dd8f2d4",
+  "title": "786 Journey Coffee",
+  "sourceVersion": "8e40ddb33fa64d16acbdaf679f81bcb5650f7bce1254effc9f624659e701d260",
+  "generatedBy": "786.chat",
+  "providers": [
+    "DeepSeek",
+    "Gemini"
+  ],
+  "createdAt": "2026-11-29T03:17:11.152Z"
+}
