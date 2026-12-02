@@ -5236,7 +5236,7 @@ export default function AdminDashboard() {
                     className="w-full text-sm text-slate-300 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-orange-500 file:text-white hover:file:bg-orange-600 file:cursor-pointer cursor-pointer bg-slate-800/50 border border-slate-700 rounded-lg"
                   />
                   <p className="text-xs text-slate-400">
-                    Supported formats: PNG, JPG/JPEG, GIF, SVG. Max size: 10MB
+                    PNG/JPG up to 10 MB (auto-resized). GIF/SVG up to 2.5 MB (animation preserved).
                   </p>
                   {branchLogoPreview && (
                     <div>
@@ -5626,7 +5626,7 @@ export default function AdminDashboard() {
                       className="w-full text-sm text-slate-300 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-orange-500 file:text-white hover:file:bg-orange-600 file:cursor-pointer cursor-pointer bg-slate-800/50 border border-slate-700 rounded-lg"
                     />
                     <p className="text-xs text-slate-400 mt-1">
-                      Supported formats: PNG, JPG/JPEG, GIF, SVG. Max size: 10MB
+                      PNG/JPG up to 10 MB (auto-resized). GIF/SVG up to 2.5 MB (animation preserved).
                     </p>
                   </div>
                   
