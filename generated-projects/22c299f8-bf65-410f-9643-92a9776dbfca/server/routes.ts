@@ -2255,7 +2255,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         id: req.params.id, 
         hasPassword: !!updateData.password, 
         hasLogo: !!req.file,
-        logoUrl: updateData.logoUrl || 'no logo'
+        logoUploaded: Boolean(req.file)
       });
       
       const branch = await storage.updateBranch(req.params.id, updateData);
