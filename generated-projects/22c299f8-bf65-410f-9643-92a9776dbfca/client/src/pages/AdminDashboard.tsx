@@ -160,6 +160,7 @@ import IotAdminPanel from "@/components/IotAdminPanel";
 import DeviceCheckPanel from "@/components/DeviceCheckPanel";
 import SmartLifeAdminPanel from "@/components/SmartLifeAdminPanel";
 import PDFViewer from "@/components/PDFViewer";
+import { prepareBranchLogoUpload } from "@/lib/branch-logo-upload";
 
 const branchSchema = z.object({
   name: z.string().min(1, "Branch name is required"),
@@ -1116,7 +1117,7 @@ export default function AdminDashboard() {
       
       // Add logo file if present
       if (branchLogoFile) {
-        formData.append('logo', branchLogoFile);
+        formData.append('logo', await prepareBranchLogoUpload(branchLogoFile));
       }
       
       const response = await fetch('/api/branches', {
@@ -1290,8 +1291,9 @@ export default function AdminDashboard() {
           }
         });
         
-        // Add the logo file
-        formData.append('logo', data.logoFile);
+        // Resize larger PNG/JPEG logos before uploading so the request fits Vercel.
+        // Animated GIFs remain unchanged and are never silently flattened.
+        formData.append('logo', await prepareBranchLogoUpload(data.logoFile));
         
         response = await fetch(`/api/branches/${data.id}`, {
           method: 'PATCH',
@@ -2136,7 +2138,7 @@ export default function AdminDashboard() {
   };
 
   // Card-specific logo upload handler
-  const handleCardLogoUpload = (branchId: string, file: File | undefined) => {
+  const handleCardLogoUpload = async (branchId: string, file: File | undefined) => {
     console.log('🎯 Logo upload started:', { branchId, file: file?.name, size: file?.size, type: file?.type });
     
     if (!file) {
@@ -2169,9 +2171,18 @@ export default function AdminDashboard() {
 
     console.log('✅ File validation passed, creating FormData');
 
+    // Prepare file before sending; oversized static images are resized and
+    // animated GIFs are preserved rather than silently converted to stills.
+    let uploadFile: File;
+    try {
+      uploadFile = await prepareBranchLogoUpload(file);
+    } catch (error: any) {
+      toast({ title: 'Logo Too Large', description: error?.message || 'Choose a smaller logo.', variant: 'destructive' });
+      return;
+    }
     // Create FormData with correct field name 'logo' (backend expects this)
     const formData = new FormData();
-    formData.append('logo', file);
+    formData.append('logo', uploadFile);
     
     console.log('📤 Sending upload request to:', `/api/branches/${branchId}`);
 
