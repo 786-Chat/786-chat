@@ -1949,10 +1949,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const settings = (branch.settings as any) || {};
     const slotNumber = Number(settings.slotNumber || 0);
     const legacyPlaceholder = String(branch.name || "").trim().startsWith("Available Branch ");
+    // Existing logos may be stored as very large base64 strings. Keep those
+    // values in the database, but never include them in branch JSON responses.
+    // Clients can load the existing authenticated image endpoint on demand.
+    const originalLogo = String(branch.logoUrl || "");
+    const clientLogoUrl = originalLogo.startsWith("data:image/")
+      ? `/api/branches/${encodeURIComponent(branch.id)}/logo`
+      : branch.logoUrl;
     return {
       ...branch,
       name: legacyPlaceholder ? "" : branch.name,
       contractNumber: branch.contractNumber || (slotNumber > 0 ? contractNumberForSlot(slotNumber) : undefined),
+      logoUrl: clientLogoUrl,
       password: undefined
     };
   };
@@ -2148,7 +2156,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const branch = await storage.createBranch({ ...validatedData, id: branchId } as any);
-      res.json({ ...branch, password: undefined });
+      res.json(normalizeBranchForAdmin(branch));
     } catch (error: any) {
       console.error('Error creating branch:', error?.message || error);
       if (error?.name === 'ZodError') {
@@ -2168,7 +2176,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!branch) {
         return res.status(404).json({ message: "Branch not found" });
       }
-      res.json({ ...branch, password: undefined });
+      res.json(normalizeBranchForAdmin(branch));
     } catch (error) {
       console.error("Error fetching branch:", error);
       res.status(500).json({ message: "Failed to fetch branch" });
@@ -2279,10 +2287,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         id: branch.id, 
         name: branch.name, 
         logoUpdated: !!req.file, 
-        finalLogoUrl: branch.logoUrl 
+        logoPresent: Boolean(branch.logoUrl) 
       });
       
-      res.json({ ...branch, password: undefined, logoUpdated: !!req.file });
+      res.json({ ...normalizeBranchForAdmin(branch), logoUpdated: !!req.file });
     } catch (error) {
       console.error("Error updating branch:", error);
       res.status(500).json({ message: "Failed to update branch" });
