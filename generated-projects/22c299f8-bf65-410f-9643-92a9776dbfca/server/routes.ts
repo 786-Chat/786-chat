@@ -3354,6 +3354,70 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Direct browser upload for animated GIF logos. The original bytes go to
+  // Vercel Blob, not through the 4.5 MB Vercel Function request limit.
+  // Token generation is admin-only; Vercel's signed completion callback
+  // authenticates itself through handleUpload (no browser admin cookie).
+  app.post('/api/branches/logo-direct-upload', (req: any, res: any, next: any) => {
+    if (req.body?.type === 'blob.generate-client-token') {
+      return isAdminAuthenticated(req, res, next);
+    }
+    if (req.body?.type !== 'blob.upload-completed') {
+      return res.status(400).json({ message: 'Invalid upload operation' });
+    }
+    next();
+  }, async (req: any, res: any) => {
+    try {
+      const { handleUpload } = await import('@vercel/blob/client');
+      const isUuid = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+      const prefixFor = (id: string) => `pest-control/branch-logos/${id}/`;
+      const result = await handleUpload({
+        request: req,
+        body: req.body,
+        onBeforeGenerateToken: async (pathname: string, clientPayload: string | null) => {
+          let client: any;
+          try { client = JSON.parse(clientPayload || '{}'); } catch { throw new Error('Invalid upload details'); }
+          const branchId = String(client?.branchId || '');
+          if (!isUuid(branchId) || !pathname.startsWith(prefixFor(branchId)) ||
+              !pathname.toLowerCase().endsWith('.gif')) {
+            throw new Error('Invalid branch GIF upload path');
+          }
+          if (!await storage.getBranch(branchId)) throw new Error('Branch not found');
+          return {
+            allowedContentTypes: ['image/gif'],
+            maximumSizeInBytes: 10 * 1024 * 1024,
+            addRandomSuffix: true,
+            tokenPayload: JSON.stringify({ branchId })
+          };
+        },
+        onUploadCompleted: async ({ blob, tokenPayload }: any) => {
+          // handleUpload verifies Vercel Blob's signed completion callback.
+          let payload: any;
+          try { payload = JSON.parse(tokenPayload || '{}'); } catch { throw new Error('Invalid completion payload'); }
+          const branchId = String(payload?.branchId || '');
+          const blobPath = String(blob?.pathname || '');
+          const urlText = String(blob?.url || '');
+          if (!isUuid(branchId) || !blobPath.startsWith(prefixFor(branchId)) ||
+              !blobPath.toLowerCase().includes('.gif')) {
+            throw new Error('Upload branch/path mismatch');
+          }
+          const blobUrl = new URL(urlText);
+          if (blobUrl.protocol !== 'https:' || !blobUrl.hostname.endsWith('.blob.vercel-storage.com')) {
+            throw new Error('Unsupported logo storage URL');
+          }
+          if (!await storage.getBranch(branchId)) throw new Error('Branch not found at upload completion');
+          // Only change the logo reference; all branch details and old files are preserved.
+          await storage.updateBranch(branchId, { logoUrl: blobUrl.toString() });
+          console.log('Branch GIF saved in Blob storage for branch ' + branchId);
+        }
+      });
+      res.status(200).json(result);
+    } catch (error: any) {
+      console.error('Direct GIF upload failed:', error?.message || error);
+      res.status(400).json({ message: 'GIF upload was not completed. ' + String(error?.message || 'Please try again').slice(0, 180) });
+    }
+  });
+
   // Deployment-persistent branch logo upload
   app.post('/api/branches/:id/logo', isAdminAuthenticated, uploadLogoSafe, async (req, res) => {
     try {
