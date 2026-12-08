@@ -19,6 +19,10 @@ export async function uploadBranchGifDirect(branchId: string, file: File): Promi
   if (file.size < 1 || file.size > MAX_GIF_BYTES) {
     throw new Error("GIF must be less than 10 MB; no changes have been made to the logo.");
   }
+  const signature = await file.slice(0, 6).text();
+  if (signature !== "GIF89a" && signature !== "GIF87a") {
+    throw new Error("This file is not a valid GIF image. Select an original .gif file.");
+  }
   const { upload } = await import("@vercel/blob/client");
   // The UUID prevents accidental overwrites. The signed upload token enforces
   // the branch ID, file type, maximum size, and a random blob suffix.
