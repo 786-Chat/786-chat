@@ -160,6 +160,8 @@ import IotAdminPanel from "@/components/IotAdminPanel";
 import DeviceCheckPanel from "@/components/DeviceCheckPanel";
 import SmartLifeAdminPanel from "@/components/SmartLifeAdminPanel";
 import PDFViewer from "@/components/PDFViewer";
+import { prepareBranchLogoUpload } from "@/lib/branch-logo-upload";
+import { isAnimatedLogoFile, uploadBranchGifDirect } from "@/lib/branch-gif-upload";
 
 const branchSchema = z.object({
   name: z.string().min(1, "Branch name is required"),
@@ -1115,8 +1117,9 @@ export default function AdminDashboard() {
       });
       
       // Add logo file if present
-      if (branchLogoFile) {
-        formData.append('logo', branchLogoFile);
+      const directGif = isAnimatedLogoFile(branchLogoFile);
+      if (branchLogoFile && !directGif) {
+        formData.append('logo', await prepareBranchLogoUpload(branchLogoFile));
       }
       
       const response = await fetch('/api/branches', {
@@ -1130,10 +1133,21 @@ export default function AdminDashboard() {
         throw new Error(`${response.status}: ${text}`);
       }
       
-      return response.json();
+      const created = await response.json();
+      if (branchLogoFile && directGif) {
+        try {
+          await uploadBranchGifDirect(created.id, branchLogoFile);
+          created.gifUploadQueued = true;
+        } catch (error: any) {
+          // The branch was already created. Do NOT fail the entire mutation:
+          // retrying Create would duplicate a real customer branch.
+          created.gifUploadError = String(error?.message || 'GIF upload failed');
+        }
+      }
+      return created;
     },
     onSuccess: (data) => {
-      console.log('✅ Branch created successfully:', data);
+      console.log('✅ Branch created successfully:', {id:data.id});
       // Force complete refresh of all branch-related queries
       queryClient.invalidateQueries({ queryKey: ["/api/branches"] });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/stats"] });
@@ -1146,8 +1160,13 @@ export default function AdminDashboard() {
       setBranchLogoFile(null);
       setBranchLogoPreview("");
       toast({
-        title: "Success",
-        description: `Branch "${data.name}" added successfully`,
+        title: data.gifUploadError ? "Branch saved — logo upload failed" : "Success",
+        description: data.gifUploadError
+          ? `Branch "${data.name}" was created, but its GIF was not saved: ${data.gifUploadError}`
+          : data.gifUploadQueued
+            ? `Branch "${data.name}" created; animated GIF uploaded and will appear after processing. Refresh to see the logo.`
+            : `Branch "${data.name}" added successfully`,
+        variant: data.gifUploadError ? "destructive" : "default",
       });
     },
     onError: (error: any) => {
@@ -1279,8 +1298,9 @@ export default function AdminDashboard() {
     mutationFn: async (data: { id: string; formData: any; logoFile?: File }) => {
       let response;
       
-      if (data.logoFile) {
-        // If we have a logo file, use FormData for multipart upload
+      const directGif = Boolean(data.logoFile && isAnimatedLogoFile(data.logoFile));
+      if (data.logoFile && !directGif) {
+        // PNG/JPEG/SVG are handled through the existing server endpoint
         const formData = new FormData();
         
         // Add all the form fields
@@ -1290,8 +1310,9 @@ export default function AdminDashboard() {
           }
         });
         
-        // Add the logo file
-        formData.append('logo', data.logoFile);
+        // Resize larger PNG/JPEG logos before uploading so the request fits Vercel.
+        // Animated GIFs remain unchanged and are never silently flattened.
+        formData.append('logo', await prepareBranchLogoUpload(data.logoFile));
         
         response = await fetch(`/api/branches/${data.id}`, {
           method: 'PATCH',
@@ -1313,10 +1334,20 @@ export default function AdminDashboard() {
         throw new Error(`${response.status}: ${text}`);
       }
       
-      return response.json();
+      const updatedBranch = await response.json();
+      if (directGif && data.logoFile) {
+        try {
+          await uploadBranchGifDirect(data.id, data.logoFile);
+          updatedBranch.gifUploadQueued = true;
+        } catch (error: any) {
+          // Branch details were already saved. Surface the partial success.
+          updatedBranch.gifUploadError = String(error?.message || 'GIF upload failed');
+        }
+      }
+      return updatedBranch;
     },
     onSuccess: (updatedBranch) => {
-      console.log('✅ Branch update successful:', updatedBranch);
+      console.log('✅ Branch update successful:', {id:updatedBranch.id});
       
       // Force complete cache invalidation for immediate refresh 
       queryClient.invalidateQueries({ queryKey: ["/api/branches"] });
@@ -1338,10 +1369,15 @@ export default function AdminDashboard() {
         fileInputRef.current.value = '';
       }
       toast({
-        title: "Success",
-        description: updatedBranch?.logoUpdated 
-          ? "Branch and logo updated successfully - changes are now visible"
-          : "Branch updated successfully",
+        title: updatedBranch?.gifUploadError ? "Branch saved — logo upload failed" : "Success",
+        description: updatedBranch?.gifUploadError
+          ? "Branch details were saved, but the GIF was not uploaded: " + updatedBranch.gifUploadError
+          : updatedBranch?.gifUploadQueued
+            ? "Branch details saved. Original animated GIF uploaded and will appear after processing; refresh to see it."
+            : updatedBranch?.logoUpdated
+              ? "Branch and logo updated successfully"
+              : "Branch updated successfully",
+        variant: updatedBranch?.gifUploadError ? "destructive" : "default",
       });
     },
     onError: (error) => {
@@ -2136,7 +2172,7 @@ export default function AdminDashboard() {
   };
 
   // Card-specific logo upload handler
-  const handleCardLogoUpload = (branchId: string, file: File | undefined) => {
+  const handleCardLogoUpload = async (branchId: string, file: File | undefined) => {
     console.log('🎯 Logo upload started:', { branchId, file: file?.name, size: file?.size, type: file?.type });
     
     if (!file) {
@@ -2167,11 +2203,31 @@ export default function AdminDashboard() {
       return;
     }
 
+    if (isAnimatedLogoFile(file)) {
+      try {
+        await uploadBranchGifDirect(branchId, file);
+        queryClient.invalidateQueries({ queryKey: ['/api/branches'] });
+        toast({ title: 'GIF uploaded', description: 'Your original animated GIF was uploaded. Refresh if the logo has not appeared yet.' });
+      } catch (error: any) {
+        toast({ title: 'GIF upload failed', description: String(error?.message || 'Unable to upload GIF.'), variant: 'destructive' });
+      }
+      return;
+    }
+
     console.log('✅ File validation passed, creating FormData');
 
+    // Prepare file before sending; oversized static images are resized and
+    // animated GIFs are preserved rather than silently converted to stills.
+    let uploadFile: File;
+    try {
+      uploadFile = await prepareBranchLogoUpload(file);
+    } catch (error: any) {
+      toast({ title: 'Logo Too Large', description: error?.message || 'Choose a smaller logo.', variant: 'destructive' });
+      return;
+    }
     // Create FormData with correct field name 'logo' (backend expects this)
     const formData = new FormData();
-    formData.append('logo', file);
+    formData.append('logo', uploadFile);
     
     console.log('📤 Sending upload request to:', `/api/branches/${branchId}`);
 
@@ -5225,7 +5281,7 @@ export default function AdminDashboard() {
                     className="w-full text-sm text-slate-300 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-orange-500 file:text-white hover:file:bg-orange-600 file:cursor-pointer cursor-pointer bg-slate-800/50 border border-slate-700 rounded-lg"
                   />
                   <p className="text-xs text-slate-400">
-                    Supported formats: PNG, JPG/JPEG, GIF, SVG. Max size: 10MB
+                    PNG/JPG up to 10 MB (auto-resized). GIF up to 10 MB (animation preserved). SVG up to 2.5 MB.
                   </p>
                   {branchLogoPreview && (
                     <div>
@@ -5615,7 +5671,7 @@ export default function AdminDashboard() {
                       className="w-full text-sm text-slate-300 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-orange-500 file:text-white hover:file:bg-orange-600 file:cursor-pointer cursor-pointer bg-slate-800/50 border border-slate-700 rounded-lg"
                     />
                     <p className="text-xs text-slate-400 mt-1">
-                      Supported formats: PNG, JPG/JPEG, GIF, SVG. Max size: 10MB
+                      PNG/JPG up to 10 MB (auto-resized). GIF up to 10 MB (animation preserved). SVG up to 2.5 MB.
                     </p>
                   </div>
                   

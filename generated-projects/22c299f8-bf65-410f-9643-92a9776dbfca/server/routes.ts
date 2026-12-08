@@ -1949,10 +1949,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const settings = (branch.settings as any) || {};
     const slotNumber = Number(settings.slotNumber || 0);
     const legacyPlaceholder = String(branch.name || "").trim().startsWith("Available Branch ");
+    // Existing logos may be stored as very large base64 strings. Keep those
+    // values in the database, but never include them in branch JSON responses.
+    // Clients can load the existing authenticated image endpoint on demand.
+    const originalLogo = String(branch.logoUrl || "");
+    const clientLogoUrl = originalLogo.startsWith("data:image/")
+      ? `/api/branches/${encodeURIComponent(branch.id)}/logo`
+      : branch.logoUrl;
     return {
       ...branch,
       name: legacyPlaceholder ? "" : branch.name,
       contractNumber: branch.contractNumber || (slotNumber > 0 ? contractNumberForSlot(slotNumber) : undefined),
+      logoUrl: clientLogoUrl,
       password: undefined
     };
   };
@@ -2148,7 +2156,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const branch = await storage.createBranch({ ...validatedData, id: branchId } as any);
-      res.json({ ...branch, password: undefined });
+      res.json(normalizeBranchForAdmin(branch));
     } catch (error: any) {
       console.error('Error creating branch:', error?.message || error);
       if (error?.name === 'ZodError') {
@@ -2168,7 +2176,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!branch) {
         return res.status(404).json({ message: "Branch not found" });
       }
-      res.json({ ...branch, password: undefined });
+      res.json(normalizeBranchForAdmin(branch));
     } catch (error) {
       console.error("Error fetching branch:", error);
       res.status(500).json({ message: "Failed to fetch branch" });
@@ -2247,7 +2255,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         id: req.params.id, 
         hasPassword: !!updateData.password, 
         hasLogo: !!req.file,
-        logoUrl: updateData.logoUrl || 'no logo'
+        logoUploaded: Boolean(req.file)
       });
       
       const branch = await storage.updateBranch(req.params.id, updateData);
@@ -2279,10 +2287,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         id: branch.id, 
         name: branch.name, 
         logoUpdated: !!req.file, 
-        finalLogoUrl: branch.logoUrl 
+        logoPresent: Boolean(branch.logoUrl) 
       });
       
-      res.json({ ...branch, password: undefined, logoUpdated: !!req.file });
+      res.json({ ...normalizeBranchForAdmin(branch), logoUpdated: !!req.file });
     } catch (error) {
       console.error("Error updating branch:", error);
       res.status(500).json({ message: "Failed to update branch" });
@@ -3281,10 +3289,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       console.log(`✅ Branch ${branchId} uploaded new logo to permanent storage: ${logoUrl}`);
       
-      res.json({ 
-        message: "Logo uploaded successfully to permanent storage", 
-        logoUrl,
-        branch: updatedBranch 
+      // Existing base64 logo bytes remain in DB; do not return multi-MB JSON.
+      const safeBranch = normalizeBranchForAdmin(updatedBranch);
+      res.json({
+        message: "Logo uploaded successfully to permanent storage",
+        logoUrl: safeBranch.logoUrl,
+        branch: safeBranch
       });
     } catch (error) {
       console.error("Error uploading branch logo:", error);
@@ -3346,6 +3356,70 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Direct browser upload for animated GIF logos. The original bytes go to
+  // Vercel Blob, not through the 4.5 MB Vercel Function request limit.
+  // Token generation is admin-only; Vercel's signed completion callback
+  // authenticates itself through handleUpload (no browser admin cookie).
+  app.post('/api/branches/logo-direct-upload', (req: any, res: any, next: any) => {
+    if (req.body?.type === 'blob.generate-client-token') {
+      return isAdminAuthenticated(req, res, next);
+    }
+    if (req.body?.type !== 'blob.upload-completed') {
+      return res.status(400).json({ message: 'Invalid upload operation' });
+    }
+    next();
+  }, async (req: any, res: any) => {
+    try {
+      const { handleUpload } = await import('@vercel/blob/client');
+      const isUuid = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+      const prefixFor = (id: string) => `pest-control/branch-logos/${id}/`;
+      const result = await handleUpload({
+        request: req,
+        body: req.body,
+        onBeforeGenerateToken: async (pathname: string, clientPayload: string | null) => {
+          let client: any;
+          try { client = JSON.parse(clientPayload || '{}'); } catch { throw new Error('Invalid upload details'); }
+          const branchId = String(client?.branchId || '');
+          if (!isUuid(branchId) || !pathname.startsWith(prefixFor(branchId)) ||
+              !pathname.toLowerCase().endsWith('.gif')) {
+            throw new Error('Invalid branch GIF upload path');
+          }
+          if (!await storage.getBranch(branchId)) throw new Error('Branch not found');
+          return {
+            allowedContentTypes: ['image/gif'],
+            maximumSizeInBytes: 10 * 1024 * 1024,
+            addRandomSuffix: true,
+            tokenPayload: JSON.stringify({ branchId })
+          };
+        },
+        onUploadCompleted: async ({ blob, tokenPayload }: any) => {
+          // handleUpload verifies Vercel Blob's signed completion callback.
+          let payload: any;
+          try { payload = JSON.parse(tokenPayload || '{}'); } catch { throw new Error('Invalid completion payload'); }
+          const branchId = String(payload?.branchId || '');
+          const blobPath = String(blob?.pathname || '');
+          const urlText = String(blob?.url || '');
+          if (!isUuid(branchId) || !blobPath.startsWith(prefixFor(branchId)) ||
+              !blobPath.toLowerCase().includes('.gif')) {
+            throw new Error('Upload branch/path mismatch');
+          }
+          const blobUrl = new URL(urlText);
+          if (blobUrl.protocol !== 'https:' || !blobUrl.hostname.endsWith('.blob.vercel-storage.com')) {
+            throw new Error('Unsupported logo storage URL');
+          }
+          if (!await storage.getBranch(branchId)) throw new Error('Branch not found at upload completion');
+          // Only change the logo reference; all branch details and old files are preserved.
+          await storage.updateBranch(branchId, { logoUrl: blobUrl.toString() });
+          console.log('Branch GIF saved in Blob storage for branch ' + branchId);
+        }
+      });
+      res.status(200).json(result);
+    } catch (error: any) {
+      console.error('Direct GIF upload failed:', error?.message || error);
+      res.status(400).json({ message: 'GIF upload was not completed. ' + String(error?.message || 'Please try again').slice(0, 180) });
+    }
+  });
+
   // Deployment-persistent branch logo upload
   app.post('/api/branches/:id/logo', isAdminAuthenticated, uploadLogoSafe, async (req, res) => {
     try {
@@ -3392,10 +3466,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       console.log(`✅ Admin uploaded logo to permanent storage for branch ${branchId}: ${logoUrl}`);
       
-      res.json({ 
-        message: "Logo uploaded successfully to permanent storage", 
-        logoUrl,
-        branch: updatedBranch 
+      // Existing base64 logo bytes remain in DB; do not return multi-MB JSON.
+      const safeBranch = normalizeBranchForAdmin(updatedBranch);
+      res.json({
+        message: "Logo uploaded successfully to permanent storage",
+        logoUrl: safeBranch.logoUrl,
+        branch: safeBranch
       });
     } catch (error) {
       console.error("Error uploading logo:", error);
@@ -3463,6 +3539,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
           return res.send(Buffer.from(match[2], 'base64'));
         }
       }
+      // Client-uploaded animated GIFs are stored as public, unguessable Blob URLs.
+      // The branch logo endpoint redirects instead of loading the GIF into a
+      // Vercel Function response, preserving its original animation.
+      if (branch.logoUrl && /^https:\/\/[a-z0-9.-]+\.blob\.vercel-storage\.com\//i.test(branch.logoUrl)) {
+        res.setHeader('Cache-Control', 'private, no-store');
+        return res.redirect(302, branch.logoUrl);
+      }
+
       // If logo is stored in Object Storage, redirect to Object Storage URL
       if (branch.logoUrl && branch.logoUrl.startsWith('/objects/')) {
         console.log(`✅ Logo from Object Storage for branch ${branchId}: ${branch.logoUrl}`);
