@@ -10,7 +10,7 @@ const MAX_GIF_BYTES = 10 * 1024 * 1024;
 const BRANCH_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function isAnimatedLogoFile(file: File | null | undefined): boolean {
-  return Boolean(file && (file.type === "image/gif" || /\\.gif$/i.test(file.name)));
+  return Boolean(file && (file.type === "image/gif" || file.name.toLowerCase().endsWith(".gif")));
 }
 
 export async function uploadBranchGifDirect(branchId: string, file: File): Promise<string> {
