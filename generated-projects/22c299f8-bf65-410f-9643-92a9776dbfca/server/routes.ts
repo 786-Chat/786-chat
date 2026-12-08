@@ -3535,6 +3535,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
           return res.send(Buffer.from(match[2], 'base64'));
         }
       }
+      // Client-uploaded animated GIFs are stored as public, unguessable Blob URLs.
+      // The branch logo endpoint redirects instead of loading the GIF into a
+      // Vercel Function response, preserving its original animation.
+      if (branch.logoUrl && /^https:\/\/[a-z0-9.-]+\.blob\.vercel-storage\.com\//i.test(branch.logoUrl)) {
+        res.setHeader('Cache-Control', 'private, no-store');
+        return res.redirect(302, branch.logoUrl);
+      }
+
       // If logo is stored in Object Storage, redirect to Object Storage URL
       if (branch.logoUrl && branch.logoUrl.startsWith('/objects/')) {
         console.log(`✅ Logo from Object Storage for branch ${branchId}: ${branch.logoUrl}`);
