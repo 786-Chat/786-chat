@@ -3289,10 +3289,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       console.log(`✅ Branch ${branchId} uploaded new logo to permanent storage: ${logoUrl}`);
       
-      res.json({ 
-        message: "Logo uploaded successfully to permanent storage", 
-        logoUrl,
-        branch: updatedBranch 
+      // Existing base64 logo bytes remain in DB; do not return multi-MB JSON.
+      const safeBranch = normalizeBranchForAdmin(updatedBranch);
+      res.json({
+        message: "Logo uploaded successfully to permanent storage",
+        logoUrl: safeBranch.logoUrl,
+        branch: safeBranch
       });
     } catch (error) {
       console.error("Error uploading branch logo:", error);
@@ -3464,10 +3466,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       console.log(`✅ Admin uploaded logo to permanent storage for branch ${branchId}: ${logoUrl}`);
       
-      res.json({ 
-        message: "Logo uploaded successfully to permanent storage", 
-        logoUrl,
-        branch: updatedBranch 
+      // Existing base64 logo bytes remain in DB; do not return multi-MB JSON.
+      const safeBranch = normalizeBranchForAdmin(updatedBranch);
+      res.json({
+        message: "Logo uploaded successfully to permanent storage",
+        logoUrl: safeBranch.logoUrl,
+        branch: safeBranch
       });
     } catch (error) {
       console.error("Error uploading logo:", error);
