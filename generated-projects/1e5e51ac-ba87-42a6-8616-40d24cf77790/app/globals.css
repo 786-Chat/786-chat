@@ -1,0 +1,111 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+html,
+body {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+body {
+  color: #eef2ff;
+  background-color: #05061a;
+  background-image:
+    radial-gradient(60rem 40rem at 12% -10%, rgba(94, 231, 255, 0.22), transparent 60%),
+    radial-gradient(50rem 36rem at 92% 8%, rgba(167, 139, 250, 0.26), transparent 62%),
+    radial-gradient(46rem 34rem at 50% 108%, rgba(56, 89, 255, 0.28), transparent 60%),
+    linear-gradient(180deg, #05061a 0%, #070a26 45%, #05061a 100%);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+}
+
+@layer components {
+  .glass {
+    @apply rounded-3xl border border-white/15 bg-white/[0.07] shadow-glass backdrop-blur-xl;
+  }
+  .glass-soft {
+    @apply rounded-3xl border border-white/10 bg-white/[0.04] backdrop-blur-md;
+  }
+  .glass-strong {
+    @apply rounded-3xl border border-white/20 bg-white/[0.12] shadow-glass backdrop-blur-2xl;
+  }
+  .ring-refract {
+    position: relative;
+  }
+  .ring-refract::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: linear-gradient(135deg, rgba(94, 231, 255, 0.75), rgba(167, 139, 250, 0.55), rgba(255, 255, 255, 0.12));
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+  }
+  .pill-btn {
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-semibold tracking-wide transition duration-300;
+    background: linear-gradient(135deg, rgba(94, 231, 255, 0.9), rgba(167, 139, 250, 0.9));
+    color: #05061a;
+    box-shadow: 0 12px 30px -12px rgba(94, 231, 255, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  }
+  .pill-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 18px 40px -14px rgba(167, 139, 250, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  }
+  .pill-btn-ghost {
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border border-white/25 bg-white/[0.06] px-6 py-3 text-sm font-semibold tracking-wide text-white/90 backdrop-blur-md transition duration-300;
+  }
+  .pill-btn-ghost:hover {
+    @apply border-white/50 bg-white/[0.12];
+    transform: translateY(-2px);
+  }
+  .field {
+    @apply w-full max-w-full rounded-2xl border border-white/15 bg-white/[0.06] px-4 py-3 text-sm text-white placeholder-white/40 outline-none transition;
+  }
+  .field:focus-visible {
+    @apply border-cyanGlow/80 bg-white/[0.1];
+    box-shadow: 0 0 0 3px rgba(94, 231, 255, 0.35);
+  }
+  .eyebrow {
+    @apply text-xs font-semibold uppercase tracking-[0.28em] text-cyanGlow/80;
+  }
+}
+
+@keyframes orbit-slow {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes float-soft {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+
+.animate-orbit {
+  animation: orbit-slow 26s linear infinite;
+}
+.animate-float {
+  animation: float-soft 7s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-orbit,
+  .animate-float {
+    animation: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .glass,
+  .glass-soft,
+  .glass-strong {
+    backdrop-filter: blur(10px);
+  }
+}
