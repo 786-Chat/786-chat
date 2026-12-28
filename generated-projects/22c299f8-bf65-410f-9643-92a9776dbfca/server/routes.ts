@@ -1944,6 +1944,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   const contractNumberForSlot = (slotNumber: number) => `UN5-163-${String(slotNumber).padStart(4, "0")}`;
 
+  // Store optional Town in the existing JSONB settings so older databases and
+  // existing reserved branch slots need no schema migration.
+  const branchSettingsObject = (value: unknown): Record<string, unknown> =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? value as Record<string, unknown>
+      : {};
+  const townForAdmin = (branch: Branch): string | null => {
+    const town = branchSettingsObject(branch.settings).town;
+    return typeof town === "string" ? town : null;
+  };
+  const validBranchTown = (value: unknown): value is string =>
+    typeof value === "string" && value.trim().length <= 50;
+
   const normalizeBranchForAdmin = (branch: Branch) => {
     const settings = (branch.settings as any) || {};
     const slotNumber = Number(settings.slotNumber || 0);
@@ -1951,6 +1964,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     return {
       ...branch,
       name: legacyPlaceholder ? "" : branch.name,
+      town: townForAdmin(branch),
       contractNumber: branch.contractNumber || (slotNumber > 0 ? contractNumberForSlot(slotNumber) : undefined),
       password: undefined
     };
@@ -2002,6 +2016,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const branchData: any = { ...req.body };
       if (!String(branchData.contractNumber || "").trim()) branchData.contractNumber = "UN5-163-26";
       uploadedTempPath = req.file?.path;
+      if (Object.prototype.hasOwnProperty.call(branchData, "town")) {
+        if (!validBranchTown(branchData.town)) {
+          return res.status(400).json({ message: "Town must be text of 50 characters or fewer" });
+        }
+        branchData.settings = { ...branchSettingsObject(branchData.settings), town: branchData.town.trim() || null };
+        delete branchData.town;
+      }
 
       // Never accept an ID from form data. Generate one server-side and keep it
       // for the whole branch lifetime so all related records stay isolated.
@@ -2033,7 +2054,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const branch = await storage.createBranch({ ...validatedData, id: branchId } as any);
-      res.json({ ...branch, password: undefined });
+      res.json({ ...branch, town: townForAdmin(branch), password: undefined });
     } catch (error: any) {
       console.error('Error creating branch:', error?.message || error);
       if (error?.name === 'ZodError') {
@@ -2053,7 +2074,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!branch) {
         return res.status(404).json({ message: "Branch not found" });
       }
-      res.json({ ...branch, password: undefined });
+      res.json({ ...branch, town: townForAdmin(branch), password: undefined });
     } catch (error) {
       console.error("Error fetching branch:", error);
       res.status(500).json({ message: "Failed to fetch branch" });
@@ -2073,6 +2094,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // the slot number is preserved and no other branch record is touched.
       if (updateData.status === 'active' || (updateData.name && !String(updateData.name).startsWith('Available Branch '))) {
         updateData.settings = { ...(existingBranch.settings as any || {}), available: false };
+      }
+      if (Object.prototype.hasOwnProperty.call(updateData, "town")) {
+        if (!validBranchTown(updateData.town)) {
+          if (req.file?.path) { try { fs.unlinkSync(req.file.path); } catch (_) {} }
+          return res.status(400).json({ message: "Town must be text of 50 characters or fewer" });
+        }
+        updateData.settings = {
+          ...branchSettingsObject(existingBranch.settings),
+          ...branchSettingsObject(updateData.settings),
+          town: updateData.town.trim() || null
+        };
+        delete updateData.town;
       }
       
       console.log(`🔄 Branch update request: branchId=${branchId}, hasLogo=${!!req.file}, logoName=${req.file?.filename}`);
@@ -2167,7 +2200,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         finalLogoUrl: branch.logoUrl 
       });
       
-      res.json({ ...branch, password: undefined, logoUpdated: !!req.file });
+      res.json({ ...branch, town: townForAdmin(branch), password: undefined, logoUpdated: !!req.file });
     } catch (error) {
       console.error("Error updating branch:", error);
       res.status(500).json({ message: "Failed to update branch" });

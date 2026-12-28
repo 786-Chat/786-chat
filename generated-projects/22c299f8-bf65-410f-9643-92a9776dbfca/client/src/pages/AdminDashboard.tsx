@@ -161,6 +161,7 @@ const branchSchema = z.object({
   name: z.string().min(1, "Branch name is required"),
   contactNumber: z.string().min(1, "Contact number is required"),
   address: z.string().min(1, "Full address is required"),
+  town: z.string().trim().max(50, "Town must be 50 characters or fewer").optional(),
   postCode: z.string().min(1, "Post code is required"),
   contractNumber: z.string().optional(),
   contractStartDate: z.string().optional(),
@@ -195,6 +196,7 @@ interface Branch {
   username?: string;
   status: string;
   contactNumber?: string;
+  town?: string | null;
   postCode?: string;
   contractNumber?: string;
   contractStartDate?: string;
@@ -658,6 +660,7 @@ export default function AdminDashboard() {
       name: "",
       contactNumber: "",
       address: "",
+      town: "",
       postCode: "",
       contractNumber: "UN5-163-26",
       contractStartDate: "",
@@ -1269,6 +1272,7 @@ export default function AdminDashboard() {
       name: branch.name || "",
       contactNumber: branch.contactNumber || "",
       address: branch.address || "",
+      town: branch.town || "",
       postCode: branch.postCode || "",
       contractNumber: branch.contractNumber || "UN5-163-26",
       contractStartDate: branch.contractStartDate ? new Date(branch.contractStartDate).toISOString().split('T')[0] : "",
@@ -5168,6 +5172,20 @@ export default function AdminDashboard() {
                   
                   <FormField
                     control={form.control}
+                    name="town"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel className="text-slate-300">Town</FormLabel>
+                        <FormControl>
+                          <Input {...field} value={field.value ?? ""} maxLength={50} className="bg-slate-800/50 border-slate-700 text-white" placeholder="Enter town or city" />
+                        </FormControl>
+                        <FormMessage className="text-red-400" />
+                      </FormItem>
+                    )}
+                  />
+
+                  <FormField
+                    control={form.control}
                     name="postCode"
                     render={({ field }) => (
                       <FormItem>
@@ -5553,7 +5571,7 @@ export default function AdminDashboard() {
                     control={form.control}
                     name="address"
                     render={({ field }) => (
-                      <FormItem>
+                      <FormItem className="md:col-span-2">
                         <FormLabel className="text-slate-300">Address</FormLabel>
                         <FormControl>
                           <Input {...field} className="bg-slate-800/50 border-slate-700 text-white" placeholder="Enter address" />
@@ -5563,6 +5581,20 @@ export default function AdminDashboard() {
                     )}
                   />
                   
+                  <FormField
+                    control={form.control}
+                    name="town"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel className="text-slate-300">Town</FormLabel>
+                        <FormControl>
+                          <Input {...field} value={field.value ?? ""} maxLength={50} className="bg-slate-800/50 border-slate-700 text-white" placeholder="Enter town or city" />
+                        </FormControl>
+                        <FormMessage className="text-red-400" />
+                      </FormItem>
+                    )}
+                  />
+
                   <FormField
                     control={form.control}
                     name="postCode"
